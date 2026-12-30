@@ -1,0 +1,33 @@
+name: 自动更新大数据
+on:
+  schedule:
+    - cron: '23 1,7,13,23 * * *' # 北京时间 7:23、9:23、15:23、21:23 看一次有没有新数据
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: 取仓库
+        run: git clone --quiet --depth 1 "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+      - name: 有新数据就重算
+        run: node auto/update.js
+      - name: 发布
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "没有变化"; exit 0; fi
+          before=$(git show HEAD:hx.json)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet -m "自动更新：$(grep -m1 '^- ' auto/更新记录.md | cut -c3-)"
+          git push --quiet || { echo "这会儿有别人在推，下次再来"; exit 0; }
+          if [ "$before" != "$(cat hx.json)" ]; then
+            sleep 5
+            curl -s -m 30 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/hx.json" | head -c 300
+          fi
