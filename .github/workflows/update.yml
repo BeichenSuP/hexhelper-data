@@ -10,7 +10,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
@@ -28,6 +28,12 @@ jobs:
           git commit --quiet -m "自动更新：$(grep -m1 '^- ' auto/更新记录.md | cut -c3-)"
           git push --quiet || { echo "这会儿有别人在推，下次再来"; exit 0; }
           if [ "$before" != "$(cat hx.json)" ]; then
-            sleep 5
-            curl -s -m 30 "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/hx.json" | head -c 300
+            # GitHub 那头有约 5 分钟缓存，推完马上刷会刷回旧的，所以刷完要核对，没变就再来
+            v=$(grep -o '"V":[0-9]*' hx.json)
+            for i in 1 2 3 4 5 6 7 8; do
+              curl -s -m 30 -o /dev/null "https://purge.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/hx.json" || true
+              sleep 15
+              if curl -s -m 20 "https://cdn.jsdelivr.net/gh/${GITHUB_REPOSITORY}@main/hx.json" | grep -q "$v"; then echo "镜像已经是新的（第 $i 次）"; break; fi
+              echo "镜像还是旧的，等一会儿再刷"; sleep 75
+            done
           fi
